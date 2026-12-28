@@ -129,7 +129,7 @@ impl Chat for Discord {
             return Err(PortError::Denied);
         }
         let response = self.cdn.get(url).send().await.map_err(download_error)?;
-        read_attachment(response, attachment.size, max_bytes).await
+        read_attachment(response, attachment, max_bytes).await
     }
 }
 
@@ -143,7 +143,7 @@ fn download_error(error: reqwest::Error) -> PortError {
 
 async fn read_attachment(
     response: reqwest::Response,
-    size: u64,
+    attachment: &Attachment,
     max_bytes: usize,
 ) -> PortResult<Vec<u8>> {
     if response.status() != StatusCode::OK {
@@ -164,6 +164,11 @@ async fn read_attachment(
         }
         data.extend_from_slice(&chunk);
     }
+    // Discord lists many PNGs as WebP, with the size of a copy it doesn't send.
+    let size = match attachment.content_type.as_deref() {
+        Some("image/webp") => 0,
+        _ => attachment.size,
+    };
     if data.is_empty() || (size != 0 && data.len() as u64 != size) {
         return Err(PortError::Invalid);
     }

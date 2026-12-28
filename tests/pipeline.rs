@@ -453,6 +453,30 @@ async fn earlier_files_of_a_thread_fill_the_remaining_places() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn images_of_the_message_replied_to_are_saved_by_their_real_type() {
+    let mut earlier = question("old", 0);
+    earlier.author_id = "31".into();
+    earlier.attachments = vec![file("pic", "error.png", "image/webp")];
+    for reply in [true, false] {
+        let mut m = question("a", 5);
+        m.reply_to = reply.then(|| "old".into());
+        let mut case = Case::new(vec![(5, created(m))]);
+        let chat = &case.replay.chat;
+        chat.messages.lock().unwrap().push(earlier.clone());
+        chat.downloads
+            .lock()
+            .unwrap()
+            .insert("pic".into(), b"\x89PNG\r\n\x1a\nimage".to_vec());
+        case.expect(&["sent"]).await;
+        let ticket = &case.models.tickets.lock().unwrap()[0];
+        assert_eq!(
+            ticket.recent[0].attachments[0].file.as_deref(),
+            reply.then_some("attachments/0.png")
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_better_answer_is_posted_after_a_member_replied_first() {
     let mut reply = question("c", 4);
     reply.author_id = "31".into();

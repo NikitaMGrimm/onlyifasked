@@ -482,6 +482,8 @@ async fn streamed_downloads_reject_redirects_partial_files_and_excess_bytes() {
             "200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n",
             "200 OK\r\nContent-Length: 1\r\n\r\na",
             "200 OK\r\nContent-Length: 3\r\n\r\nabc",
+            "200 OK\r\nContent-Length: 2\r\n\r\nab",
+            "200 OK\r\nContent-Length: 3\r\n\r\nab",
         ] {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0; 1024];
@@ -492,15 +494,26 @@ async fn streamed_downloads_reject_redirects_partial_files_and_excess_bytes() {
                 .unwrap();
         }
     });
-    for expected in [
-        Err(PortError::Denied),
-        Err(PortError::Denied),
-        Err(PortError::TooLarge),
-        Err(PortError::Invalid),
-        Ok(b"abc".to_vec()),
+    for (kind, expected) in [
+        ("text/plain", Err(PortError::Denied)),
+        ("text/plain", Err(PortError::Denied)),
+        ("text/plain", Err(PortError::TooLarge)),
+        ("text/plain", Err(PortError::Invalid)),
+        ("text/plain", Ok(b"abc".to_vec())),
+        // Discord sends another format than it lists, so the size differs.
+        ("image/webp", Ok(b"ab".to_vec())),
+        ("image/webp", Err(PortError::Unavailable)),
     ] {
+        let file = Attachment {
+            name: "notes".to_owned(),
+            id: "7".to_owned(),
+            url: String::new(),
+            size: 3,
+            content_type: Some(kind.to_owned()),
+            file: None,
+        };
         let response = chat.cdn.get(&url).send().await.unwrap();
-        assert_eq!(read_attachment(response, 3, 3).await, expected);
+        assert_eq!(read_attachment(response, &file, 3).await, expected);
     }
     server.await.unwrap();
 }
