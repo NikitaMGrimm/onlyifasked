@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="onlyifasked">
+  <style>
+    .asked { fill: #bc4c00; }
+    @media (prefers-color-scheme: dark) {
+      .asked { fill: #f0883e; }
+    }
+  </style>
+  <path class="asked" fill-rule="evenodd" d="M3 3H29V24H15L8 30V24H3ZM11.2 11.1C11.2 7.9 13.2 6.2 16.1 6.2C19 6.2 21 7.9 21 10.5C21 12.6 19.9 13.7 18.6 14.7C17.7 15.4 17.6 15.8 17.6 16.9H14.3C14.3 14.8 14.7 13.9 16.1 12.8C17.1 12 17.6 11.5 17.6 10.6C17.6 9.7 17 9.1 16.1 9.1C15.1 9.1 14.5 9.8 14.5 11.1ZM14.2 18.3H17.7V21.3H14.2Z"/>
+</svg>

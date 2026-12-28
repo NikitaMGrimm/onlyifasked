@@ -1,0 +1,5 @@
+# Keep local communities, credentials and databases out of the build context.
+*
+!Cargo.toml
+!Cargo.lock
+!src/

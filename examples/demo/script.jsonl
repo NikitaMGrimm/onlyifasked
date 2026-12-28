@@ -1,0 +1,3 @@
+{"filter":0.04}
+{"filter":0.99}
+{"agent":{"action":"answer","reply":"Open the walk, select Share, then Save as Markdown.","sources":["knowledge/faq.md"],"reason":"The handbook explains how to save a walk."}}

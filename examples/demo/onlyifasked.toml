@@ -1,0 +1,42 @@
+mode = "dry-run"
+database = "data/onlyifasked.db"
+
+[discord]
+guild = "100000000000000001"
+token_env = "DISCORD_TOKEN"
+staff_roles = ["100000000000000002"]
+
+[channels]
+default = "off"
+"100000000000000003" = "filter"
+
+[timing]
+burst_seconds = 15
+burst_max_seconds = 45
+staff_mute_seconds = 120
+max_age_minutes = 45
+channel_gap_seconds = 4
+
+[limits]
+tickets_per_user_per_hour = 6
+filter_calls_per_day = 2000
+agent_runs_per_day = 200
+reply_chars = 600
+context_messages = 15
+attachments_per_ticket = 4
+retention_days = 30
+
+[filter]
+provider = "openai"
+model = "scripted"
+api_key_env = "FILTER_API_KEY"
+threshold = 0.6
+
+[agent]
+kind = "builtin"
+provider = "openai"
+model = "scripted"
+api_key_env = "AGENT_API_KEY"
+timeout_seconds = 180
+max_steps = 12
+require_source = true

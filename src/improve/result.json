@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "edits", "handled_notes", "suggestions"],
+  "properties": {
+    "summary": {"type": "string"},
+    "edits": {
+      "type": "array", "maxItems": 3,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "old", "new"],
+        "properties": {
+          "path": {"type": "string"},
+          "old": {"type": "string", "description": "Exact unique text, or empty to create a new file"},
+          "new": {"type": "string"}
+        }
+      }
+    },
+    "handled_notes": {"type": "array", "items": {"type": "string"}},
+    "suggestions": {
+      "type": "array", "maxItems": 3,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["title", "change", "why"],
+        "properties": {
+          "title": {"type": "string"},
+          "change": {"type": "string"},
+          "why": {"type": "string"}
+        }
+      }
+    }
+  }
+}

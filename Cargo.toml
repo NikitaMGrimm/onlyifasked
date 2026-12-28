@@ -1,0 +1,77 @@
+[package]
+name = "onlyifasked"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "A Discord support agent that knows when not to answer."
+repository = "https://github.com/NikitaMGrimm/onlyifasked"
+readme = "README.md"
+keywords = ["discord", "bot", "support", "chatbot", "llm"]
+categories = ["command-line-utilities", "network-programming"]
+include = ["/src", "/LICENSE", "/README.md", "/CHANGELOG.md"]
+
+# `cargo binstall onlyifasked` downloads the release binary instead of
+# compiling. Linux releases are built for musl, which also runs on glibc systems.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/onlyifasked-{ version }-{ target }.tar.gz"
+bin-dir = "onlyifasked-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/onlyifasked-{ version }-x86_64-unknown-linux-musl.tar.gz"
+bin-dir = "onlyifasked-{ version }-x86_64-unknown-linux-musl/{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/onlyifasked-{ version }-aarch64-unknown-linux-musl.tar.gz"
+bin-dir = "onlyifasked-{ version }-aarch64-unknown-linux-musl/{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/onlyifasked-{ version }-{ target }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/onlyifasked-{ version }-{ target }.zip"
+pkg-fmt = "zip"
+
+[dependencies]
+anyhow = "1.0.105"
+async-trait = "0.1.95"
+base64 = "0.23.1"
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.4"
+httpdate = "1.0.3"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+textwrap = { version = "0.16.4", default-features = false, features = ["terminal_size", "unicode-width"] }
+thiserror = "2.0.24"
+# `replay` runs recorded conversations on paused time, so test-util ships.
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "time", "signal", "sync", "fs", "process", "io-util", "net", "test-util"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "ansi"] }
+twilight-gateway = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots", "twilight-http"] }
+twilight-http = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots"] }
+twilight-model = "0.18.0"
+twilight-util = { version = "0.18.0", features = ["permission-calculator"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.7", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1.1.7", features = ["pty", "termios"] }

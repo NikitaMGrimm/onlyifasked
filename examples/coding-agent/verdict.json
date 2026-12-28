@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "action": {"type": "string", "enum": ["answer", "ask", "silent"]},
+    "reply": {"type": ["string", "null"]},
+    "sources": {"type": "array", "items": {"type": "string"}},
+    "reason": {"type": "string"}
+  },
+  "required": ["action", "reply", "sources", "reason"],
+  "additionalProperties": false
+}

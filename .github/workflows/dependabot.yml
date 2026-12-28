@@ -1,0 +1,30 @@
+name: Dependabot
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  # Opt in only after branch protection requires ci.
+  auto-merge:
+    if: >-
+      github.repository == 'NikitaMGrimm/onlyifasked' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      vars.DEPENDABOT_AUTO_MERGE == 'true' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}

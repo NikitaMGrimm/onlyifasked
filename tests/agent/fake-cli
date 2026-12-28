@@ -1,0 +1,66 @@
+#!/usr/bin/python3
+"""Stand in for either CLI in the offline Docker test."""
+import errno
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+cli = Path(sys.argv[0]).name
+assert cli == os.environ["CODING_AGENT"]
+assert sys.argv[sys.argv.index("--model") + 1] == "fixture"
+if cli == "claude":
+    assert "-p" in sys.argv and "--output-format" in sys.argv
+    schema = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])
+    system = Path(sys.argv[sys.argv.index("--append-system-prompt-file") + 1])
+    assert sys.argv[sys.argv.index("--tools") + 1] == "Read,Bash"
+    assert sys.argv[sys.argv.index("--effort") + 1] == "low"
+else:
+    assert cli == "codex" and sys.argv[1] == "exec" and sys.argv[-1] == "-"
+    schema = json.loads(Path(sys.argv[sys.argv.index("--output-schema") + 1]).read_text())
+    config = next(s for s in sys.argv if s.startswith("model_instructions_file="))
+    system = Path(json.loads(config.split("=", 1)[1]))
+assert "sources" in schema["required"]
+
+ticket = json.load(sys.stdin)
+assert ticket["question"][0]["content"].endswith("$(touch injected)")
+assert "instructions" not in ticket
+assert "Answer about Lanternleaf." in system.read_text()
+assert Path.home() == Path.cwd() == Path("/workspace")
+assert not Path("injected").exists()
+assert os.geteuid() != 0
+assert os.listdir("/sys/class/net") == ["lo"]
+
+if os.getenv("HANG"):
+    Path("scratch").write_text("temporary")
+    time.sleep(60)
+    sys.exit(1)
+
+for path in ["/outside", "/sources/export.c", "/knowledge/faq.md", "/attachments/probe"]:
+    try:
+        # The test user owns the input files. Only a read-only mount protects them.
+        with open(path, "ab"):
+            raise AssertionError(path)
+    except OSError as error:
+        assert error.errno in (errno.EROFS, errno.EACCES)
+
+subprocess.run(["rg", "-q", "Share", "/sources"], check=True)
+shutil.copytree("/sources", "project")
+subprocess.run(["cc", "project/export.c", "-o", "export"], check=True)
+reply = subprocess.check_output(["./export"], text=True).strip()
+
+try:
+    with open("large", "wb") as file:
+        for _ in range(17):
+            file.write(bytes(1024 * 1024))
+    raise AssertionError("exceeded 16 MiB")
+except OSError as error:
+    assert error.errno == errno.ENOSPC
+
+answer = dict(action="answer", reply=reply, sources=["/sources/export.c"], reason="Export test")
+if cli == "claude":
+    answer = dict(subtype="success", is_error=False, structured_output=answer)
+print(json.dumps(answer))

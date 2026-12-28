@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/NikitaMGrimm/onlyifasked/discussions
+    about: Ask how to do something, or suggest a change.
+  - name: Security vulnerability
+    url: https://github.com/NikitaMGrimm/onlyifasked/security/advisories/new
+    about: Report it privately.

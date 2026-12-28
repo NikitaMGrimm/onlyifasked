@@ -1,0 +1,51 @@
+mode = "dry-run" # "live" posts the answers.
+database = "data/onlyifasked.db"
+
+[discord]
+# Replace these invented IDs with your own. Keep the quotes.
+guild = "100000000000000001"
+token_env = "DISCORD_TOKEN"
+staff_roles = ["100000000000000002"]
+staff_users = []
+
+[channels]
+default = "mention" # off, mention, filter, first-post or always
+"100000000000000003" = "filter"
+
+[timing]
+burst_seconds = 15 # Wait for the rest of the question.
+burst_max_seconds = 45
+staff_mute_seconds = 120 # After a staff message, wait this long.
+max_age_minutes = 45
+channel_gap_seconds = 4
+
+[limits]
+tickets_per_user_per_hour = 6
+filter_calls_per_day = 2000
+agent_runs_per_day = 200
+reply_chars = 600
+context_messages = 15
+attachments_per_ticket = 4
+retention_days = 30
+
+[filter]
+provider = "openai"
+model = "gpt-6-luna"
+# Or: anthropic / claude-haiku-5-5, typesafe / jev-1.16.0, or http for your own.
+# question = "Does the asker need help using Lanternleaf, including a failed export?"
+api_key_env = "FILTER_API_KEY"
+threshold = 0.6 # Higher answers less. Models score differently.
+
+[agent]
+kind = "builtin"
+provider = "openai"
+model = "gpt-6.2-sol"
+# Or: anthropic / claude-sonnet-5-6.
+api_key_env = "AGENT_API_KEY"
+timeout_seconds = 180
+max_steps = 12
+require_source = true
+
+# Uncomment to let a second agent review conversations and notes.
+# [improve]
+# mode = "propose" # or "apply"

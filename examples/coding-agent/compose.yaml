@@ -1,0 +1,15 @@
+services:
+  model:
+    image: nginx:1.30.9-alpine
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set a dedicated key for the proxy}
+    volumes:
+      - ./messages.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks: [default, tickets]
+
+networks:
+  tickets:
+    name: onlyifasked-code
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
