@@ -413,3 +413,56 @@ fn log_keeps_full_score_precision_in_text_and_json() -> Result<()> {
     assert_eq!(rows[1]["filter_score"], 0.5999);
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+fn assert_store_locks(read_only: bool) -> Result<()> {
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let dir = tempdir()?;
+    let path = dir.path().join("live.db");
+    let mut writer = Store::open(&path)?;
+    writer.enqueue(&burst("40"), &[], at(0), 1)?;
+    let files = [&path, &dir.path().join("live.db-shm")];
+    let pid = std::process::id().to_string();
+    let locked = || -> Result<Vec<bool>> {
+        let locks = fs::read_to_string("/proc/locks")?;
+        files
+            .iter()
+            .map(|file| {
+                let inode = format!(":{}", file.metadata()?.ino());
+                Ok(locks.lines().any(|line| {
+                    let mut fields = line.split_whitespace();
+                    fields.nth(3) == Some("READ")
+                        && fields.next() == Some(&pid)
+                        && fields.next().is_some_and(|key| key.ends_with(&inode))
+                }))
+            })
+            .collect()
+    };
+    assert_eq!(locked()?, [true, true]);
+    for file in files {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o644))?;
+    }
+    let second = if read_only {
+        Store::read_only(&path)?
+    } else {
+        Store::open(&path)?
+    };
+    assert_eq!(second.tickets_last_hour("30", at(1))?, 1);
+    drop(second);
+    assert_eq!(locked()?, [true, true]);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reading_while_live_keeps_both_sqlite_locks() -> Result<()> {
+    assert_store_locks(true)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_a_second_writer_keeps_both_sqlite_locks() -> Result<()> {
+    assert_store_locks(false)
+}
