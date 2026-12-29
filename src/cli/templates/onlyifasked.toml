@@ -9,7 +9,7 @@ staff_roles = ["100000000000000002"]
 staff_users = []
 
 [channels]
-default = "mention" # off, mention, filter, first-post or always
+default = "mention" # off, mention, filter, first-post, first-post-only or always
 "100000000000000003" = "filter"
 
 [timing]

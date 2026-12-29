@@ -64,6 +64,8 @@ pub enum ChannelMode {
     Filter,
     #[serde(rename = "first-post")]
     FirstPost,
+    #[serde(rename = "first-post-only")]
+    FirstPostOnly,
     Always,
 }
 
@@ -472,7 +474,7 @@ impl Settings {
         }
         ensure!(
             self.channels.contains_key("default"),
-            "set channels.default to off, mention, filter, first-post or always"
+            "set channels.default to off, mention, filter, first-post, first-post-only or always"
         );
         for key in self
             .channels

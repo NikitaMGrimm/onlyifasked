@@ -54,6 +54,7 @@ pub fn reject(
     directed: bool,
     tickets: u32,
 ) -> Option<&'static str> {
+    let mode = config.channel_mode(&m.channel_id, m.parent_id.as_deref());
     if m.guild_id != config.discord.guild {
         Some("other_guild")
     } else if m.author_id == bot {
@@ -66,8 +67,10 @@ pub fn reject(
         Some("bot")
     } else if staff(&config.discord, m) && !directed && !m.mentions.iter().any(|id| id == bot) {
         Some("staff")
-    } else if config.channel_mode(&m.channel_id, m.parent_id.as_deref()) == ChannelMode::Off {
+    } else if mode == ChannelMode::Off {
         Some("off")
+    } else if mode == ChannelMode::FirstPostOnly && m.id != m.channel_id {
+        Some("not_first_post")
     } else if m.content.trim().is_empty() && m.attachments.is_empty() {
         Some("empty")
     } else if tickets >= config.limits.tickets_per_user_per_hour {
@@ -98,7 +101,7 @@ pub fn needs_filter(config: &Config, bot: &str, burst: &Burst) -> Result<bool, &
         ChannelMode::FirstPost if burst.messages.iter().all(|m| m.id != m.channel_id) => {
             Err("not_first_post")
         }
-        ChannelMode::FirstPost | ChannelMode::Always => Ok(false),
+        ChannelMode::FirstPost | ChannelMode::FirstPostOnly | ChannelMode::Always => Ok(false),
     }
 }
 

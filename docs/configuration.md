@@ -29,6 +29,7 @@ channel's mode unless you list them.
 | `mention` | Mentions of the bot and replies to it. |
 | `filter` | Mentions, and messages that the filter model thinks need help. For busy chats. |
 | `first-post` | Mentions, and the message that opens a thread. For suggestions or showcases. |
+| `first-post-only` | Only the message opening a thread. Later replies and mentions stay with the community. |
 | `always` | Everything except staff and bots. For support forums. |
 
 Staff can ask the bot by mentioning it.

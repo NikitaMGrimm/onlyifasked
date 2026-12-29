@@ -421,6 +421,32 @@ async fn first_post_mode_ignores_the_discussion_below() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn strict_first_post_keeps_even_direct_followups_out_of_the_opening_burst() {
+    let mut first = question("20", 0);
+    let mut mention = question("b", 1);
+    let mut reply = question("c", 10);
+    for m in [&mut first, &mut mention, &mut reply] {
+        m.parent_id = Some("21".into());
+    }
+    mention.mentions.push("99".into());
+    reply.reply_to_author = Some("99".into());
+    let mut case = Case::new(vec![
+        (0, created(first)),
+        (1, created(mention)),
+        (10, created(reply)),
+    ]);
+    case.cfg
+        .channels
+        .insert("21".into(), ChannelMode::FirstPostOnly);
+    case.expect(&["not_first_post", "sent", "not_first_post"])
+        .await;
+    assert_eq!(
+        case.models.tickets.lock().unwrap()[0].burst.messages.len(),
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn earlier_files_of_a_thread_fill_the_remaining_places() {
     let mut earlier = question("old", 0);
     earlier.author_id = "31".into();

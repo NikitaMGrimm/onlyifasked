@@ -25,6 +25,9 @@ reason.
 Rules only, no model. It drops bots, webhooks, system messages, other servers,
 staff, `off` channels, empty messages and people over their limit.
 
+In `first-post-only` channels, follow-ups are dropped before grouping, even
+when they mention or reply to the bot. `first-post` still allows direct requests.
+
 A staff message cancels an asker's waiting questions if it replies to or mentions
 them. In a thread or an `always` channel, any staff message does that unless it
 names somebody else. Otherwise it only holds new bursts for `staff_mute_seconds`.
