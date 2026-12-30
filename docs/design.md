@@ -63,6 +63,11 @@ To add a provider, implement `filter::Classifier` in `src/model/` and add it to
 It gets the ticket, `instructions.md`, a list of the knowledge files, the notes
 and the attachments. Notes are trusted. Everything from Discord is not.
 
+The question's own attachments come first. Earlier files can come from the
+asker, other members in the thread or a message the question replies to.
+Discord can convert images. The downloaded bytes determine the image type,
+and the size limit still applies during the download.
+
 **builtin** has three tools: `search`, `read` and `finish`. Paths must stay in
 `knowledge/`, `sources/` or `attachments/`. Links, dotfiles and special files are
 skipped. An answer must cite a file that `read` returned in this run. Search hits
@@ -121,11 +126,12 @@ with up to 12 messages that followed each. A pool of 64 candidates balances
 channels and outcomes, preferring higher filter scores for near misses. Reserve
 up to three examples per available outcome group (replies, ticket silences and
 filtered questions), then favor less represented channels and staff context.
-The reviewer has the
-same tools and limits as the answer agent, but no attachments.
+The reviewer has the same tools and limits as the answer agent, but no
+attachments.
 
-A command reviewer gets `task: "improve"`, the numeric `review_id`, `rules`, `improve`, `instructions`,
-`knowledge_files`, `notes`, `untrusted` and `result_schema`. It returns a
+A command reviewer gets `task: "improve"`, the numeric `review_id`, `rules`,
+`improve`, `instructions`, `knowledge_files`, `notes`, `untrusted` and
+`result_schema`. It returns a
 [report](../src/improve/result.json). Messages in each decision retain their
 `author` role and `content`. The numbers `participant` and `message` are local to
 that case. `reply_to` references a message in the case or is null. `offset_ms`
