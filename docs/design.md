@@ -25,8 +25,10 @@ reason.
 Rules only, no model. It drops bots, webhooks, system messages, other servers,
 staff, `off` channels, empty messages and people over their limit.
 
-In `first-post-only` channels, follow-ups are dropped before grouping, even
-when they mention or reply to the bot. `first-post` still allows direct requests.
+A forum post's opening message shares its ID with the thread. `first-post-only`
+drops every other message before grouping, including mentions and replies.
+This silences ordinary text channels and their threads. `first-post` also
+allows direct requests in any channel where it is set.
 
 A staff message cancels an asker's waiting questions if it replies to or mentions
 them. In a thread or an `always` channel, any staff message does that unless it
@@ -140,8 +142,9 @@ that case. `reply_to` references a message in the case or is null. `offset_ms`
 is relative to the first message of the question.
 
 Only explicitly handled notes are filed. Scheduled reviews revisit unfinished
-notes after applied or unchanged passes. A pending proposal or an undo suppresses
-another automatic review of that same note until its contents change.
+notes after applied or unchanged passes. A pending proposal or an undo pauses
+automatic reviews of the same note until its contents change. Accepting unrelated
+edits from a later manual review preserves that pause.
 
 A pass may change up to three files, only `instructions.md` and text files under
 `knowledge/`. The bot rejects edits with unknown links, new mentions or IDs, and

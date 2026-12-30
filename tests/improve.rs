@@ -930,6 +930,42 @@ async fn applied_unhandled_note_is_retried_but_undo_is_respected() -> Result<()>
 }
 
 #[tokio::test]
+async fn manual_edit_preserves_note_pause_from_pending_proposal() -> Result<()> {
+    let site = Site::new()?;
+    site.note()?;
+    assert_eq!(site.pass(changes()).await?, Some(1));
+    check_pause_after_manual_edit(&site).await
+}
+
+#[tokio::test]
+async fn manual_edit_preserves_note_pause_from_undo() -> Result<()> {
+    let site = Site::new()?;
+    site.note()?;
+    assert_eq!(site.pass(changes()).await?, Some(1));
+    improve::change(&site.cfg, 1, false)?;
+    improve::change(&site.cfg, 1, true)?;
+    check_pause_after_manual_edit(&site).await
+}
+
+async fn check_pause_after_manual_edit(site: &Site) -> Result<()> {
+    let unrelated = report(json!([edit("instructions.md", "quiet", "brief")]));
+    assert_eq!(site.pass(unrelated).await?, Some(2));
+    improve::change(&site.cfg, 2, false)?;
+    site.clock.advance(4 * 3600);
+    let reviewer = Script(report(json!([])));
+    assert_eq!(
+        improve::once(&site.cfg, None, &reviewer, &site.clock, false).await?,
+        None
+    );
+    fs::write(site.cfg.root.join("notes/news.md"), "Another update")?;
+    assert_eq!(
+        improve::once(&site.cfg, None, &reviewer, &site.clock, false).await?,
+        Some(3)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn review_messages_preserve_anonymous_participants_and_reply_links() -> Result<()> {
     let site = Site::new()?;
     site.question()?;
@@ -946,13 +982,17 @@ async fn review_messages_preserve_anonymous_participants_and_reply_links() -> Re
             assert_eq!(case["question"][0]["participant"], 2);
             assert_eq!(case["after"][0]["participant"], 2);
             assert_eq!(case["after"][1]["participant"], 3);
-            assert_eq!(case["after"][1]["reply_to"], case["after"][0]["message"]);
+            assert_eq!(case["after"][0]["message"], 3);
+            assert_eq!(case["after"][1]["reply_to"], 3);
             assert_eq!(case["after"][2]["author"], "staff");
             assert_eq!(case["question"][0]["offset_ms"], 0);
             Ok(report(json!([])))
         }
     }
-    improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?;
+    assert_eq!(
+        improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?,
+        Some(1)
+    );
     Ok(())
 }
 
@@ -1009,7 +1049,10 @@ async fn review_selection_represents_busy_and_quiet_channels_and_silent_cases() 
             Ok(report(json!([])))
         }
     }
-    improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?;
+    assert_eq!(
+        improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?,
+        Some(1)
+    );
     Ok(())
 }
 

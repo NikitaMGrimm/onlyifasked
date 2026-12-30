@@ -88,14 +88,19 @@ fn begin(config: Config, now: i64, manual: bool) -> Result<Option<(Pass, Vec<his
     let (cursor, cases) = history::select(&store, &config, now)?;
     let mut notes = edits::notes(&root)?;
     if !manual {
-        // A no-op review has not handled any notes. An outstanding proposal
-        // or an explicit undo takes precedence over automatic retries.
+        // A later manual edit can leave a note untouched while an earlier
+        // proposal or undo still pauses automatic reviews of that note.
         let mut seen = db.prepare(
-            "SELECT coalesce((SELECT state != 'applied' OR EXISTS
-                (SELECT 1 FROM json_each(improvements.report, '$.report.handled_notes') AS handled WHERE handled.value=note.key)
-             FROM improvements, json_each(notes) AS note
-             WHERE state IN ('proposed','applied','undone') AND note.key=? AND note.value=?
-             ORDER BY improvements.id DESC LIMIT 1), 0)",
+            "SELECT EXISTS (
+                SELECT 1 FROM improvements, json_each(notes) AS note
+                WHERE note.key=? AND note.value=? AND (
+                    state IN ('proposed','undone') OR
+                    (state='applied' AND EXISTS (
+                        SELECT 1 FROM json_each(improvements.report, '$.report.handled_notes') AS handled
+                        WHERE handled.value=note.key
+                    ))
+                )
+            )",
         )?;
         let mut fresh = Texts::new();
         for (name, body) in notes {
