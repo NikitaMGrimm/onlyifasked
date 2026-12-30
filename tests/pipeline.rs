@@ -421,6 +421,32 @@ async fn first_post_mode_ignores_the_discussion_below() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn strict_first_post_keeps_even_direct_followups_out_of_the_opening_burst() {
+    let mut first = question("20", 0);
+    let mut mention = question("b", 1);
+    let mut reply = question("c", 10);
+    for m in [&mut first, &mut mention, &mut reply] {
+        m.parent_id = Some("21".into());
+    }
+    mention.mentions.push("99".into());
+    reply.reply_to_author = Some("99".into());
+    let mut case = Case::new(vec![
+        (0, created(first)),
+        (1, created(mention)),
+        (10, created(reply)),
+    ]);
+    case.cfg
+        .channels
+        .insert("21".into(), ChannelMode::FirstPostOnly);
+    case.expect(&["not_first_post", "sent", "not_first_post"])
+        .await;
+    assert_eq!(
+        case.models.tickets.lock().unwrap()[0].burst.messages.len(),
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn earlier_files_of_a_thread_fill_the_remaining_places() {
     let mut earlier = question("old", 0);
     earlier.author_id = "31".into();
@@ -448,6 +474,30 @@ async fn earlier_files_of_a_thread_fill_the_remaining_places() {
         assert_eq!(
             path(&ticket.recent[0]).as_deref(),
             thread.then_some("attachments/1.txt")
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn images_of_the_message_replied_to_are_saved_by_their_real_type() {
+    let mut earlier = question("old", 0);
+    earlier.author_id = "31".into();
+    earlier.attachments = vec![file("pic", "error.png", "image/webp")];
+    for reply in [true, false] {
+        let mut m = question("a", 5);
+        m.reply_to = reply.then(|| "old".into());
+        let mut case = Case::new(vec![(5, created(m))]);
+        let chat = &case.replay.chat;
+        chat.messages.lock().unwrap().push(earlier.clone());
+        chat.downloads
+            .lock()
+            .unwrap()
+            .insert("pic".into(), b"\x89PNG\r\n\x1a\nimage".to_vec());
+        case.expect(&["sent"]).await;
+        let ticket = &case.models.tickets.lock().unwrap()[0];
+        assert_eq!(
+            ticket.recent[0].attachments[0].file.as_deref(),
+            reply.then_some("attachments/0.png")
         );
     }
 }

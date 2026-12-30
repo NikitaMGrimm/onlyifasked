@@ -37,46 +37,106 @@ const DAY: i64 = 24 * HOUR;
 // SQLite copies the database mode when creating WAL, SHM and journal files.
 // Secure the database and any surviving sidecars before SQLite can use them.
 #[cfg(unix)]
-fn private_files(path: &Path, create: bool) -> Result<()> {
-    use rustix::fs::OFlags;
-    use std::fs::{OpenOptions, Permissions};
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+fn private_files(path: &Path, create: bool) -> Result<std::path::PathBuf> {
+    use std::fs::{self, OpenOptions};
+    use std::io::ErrorKind;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
+    // SQLite's NOFOLLOW checks the whole path, including aliases like /var
+    // on macOS. Resolve only the directory so file links remain visible.
+    let absolute = std::path::absolute(path)?;
+    let path = absolute
+        .parent()
+        .context("missing database directory")?
+        .canonicalize()?
+        .join(absolute.file_name().context("missing database name")?);
+
+    // Closing even an unrelated descriptor for the DB or SHM releases *all*
+    // this process's POSIX locks on that inode, including SQLite's WAL locks.
+    if create {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            result => drop(result.context("cannot create private database")?),
+        }
+    }
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut name = path.as_os_str().to_owned();
         name.push(suffix);
-        let new_database = create && suffix.is_empty();
-        let file = match OpenOptions::new()
-            .read(true)
-            .write(new_database)
-            .create(new_database)
-            .mode(0o600)
-            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-            .open(name)
-        {
-            Err(e) if !suffix.is_empty() && e.kind() == std::io::ErrorKind::NotFound => continue,
-            result => result.context("cannot open private database files")?,
+        let metadata = match fs::symlink_metadata(&name) {
+            Err(e) if !suffix.is_empty() && e.kind() == ErrorKind::NotFound => continue,
+            result => result.context("cannot inspect private database files")?,
         };
-        let metadata = file.metadata()?;
         ensure!(
             metadata.is_file() && metadata.nlink() == 1,
             "use regular database files without hard links"
         );
         if metadata.mode() & 0o077 != 0 {
-            file.set_permissions(Permissions::from_mode(metadata.mode() & 0o600))
+            restrict(Path::new(&name), &metadata)
                 .context("cannot restrict database files to their owner")?;
         }
     }
+    Ok(path)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn restrict(path: &Path, expected: &std::fs::Metadata) -> Result<()> {
+    use rustix::fs::{Mode, OFlags, open};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    // O_PATH pins the inspected inode without disturbing POSIX locks.
+    let file = std::fs::File::from(open(
+        path,
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let meta = file.metadata()?;
+    ensure!(
+        meta.dev() == expected.dev()
+            && meta.ino() == expected.ino()
+            && meta.is_file()
+            && meta.nlink() == 1,
+        "database file changed"
+    );
+    std::fs::set_permissions(
+        format!("/proc/self/fd/{}", file.as_raw_fd()),
+        std::fs::Permissions::from_mode(meta.mode() & 0o600),
+    )?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+fn restrict(path: &Path, metadata: &std::fs::Metadata) -> Result<()> {
+    use rustix::fs::{AtFlags, CWD, Mode, chmodat};
+    use std::os::unix::fs::MetadataExt;
+
+    chmodat(
+        CWD,
+        path,
+        Mode::from_raw_mode((metadata.mode() & 0o600) as _),
+        AtFlags::SYMLINK_NOFOLLOW,
+    )?;
     Ok(())
 }
 
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         #[cfg(unix)]
-        private_files(path.as_ref(), true)?;
-        Self::init(Connection::open(path).map_err(|_| {
-            anyhow::anyhow!("could not open database, check file and directory permissions")
-        })?)
+        let path = private_files(path.as_ref(), true)?;
+        Self::init(
+            Connection::open_with_flags(
+                path,
+                OpenFlags::default() | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            )
+            .map_err(|_| {
+                anyhow::anyhow!("could not open database, check file and directory permissions")
+            })?,
+        )
     }
 
     pub fn memory() -> Result<Self> {
@@ -85,9 +145,12 @@ impl Store {
 
     pub fn read_only(path: impl AsRef<Path>) -> Result<Self> {
         #[cfg(unix)]
-        private_files(path.as_ref(), false)?;
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|_| anyhow::anyhow!("open an existing database or run the bot first"))?;
+        let path = private_files(path.as_ref(), false)?;
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(|_| anyhow::anyhow!("open an existing database or run the bot first"))?;
         ensure!(
             version(&db)? == 1,
             "unsupported database version, update onlyifasked"

@@ -28,10 +28,11 @@ channel's mode unless you list them.
 | `off` | Nothing. |
 | `mention` | Mentions of the bot and replies to it. |
 | `filter` | Mentions, and messages that the filter model thinks need help. For busy chats. |
-| `first-post` | Mentions, and the message that opens a thread. For suggestions or showcases. |
+| `first-post` | Forum post openings, mentions of the bot and replies to it. |
+| `first-post-only` | Only the opening message of a forum post. The bot ignores follow-ups and stays silent in text channels and their threads, even when mentioned. |
 | `always` | Everything except staff and bots. For support forums. |
 
-Staff can ask the bot by mentioning it.
+Staff can ask the bot by mentioning it wherever the mode allows mentions.
 
 ## `[timing]`
 

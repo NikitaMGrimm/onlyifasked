@@ -25,6 +25,11 @@ reason.
 Rules only, no model. It drops bots, webhooks, system messages, other servers,
 staff, `off` channels, empty messages and people over their limit.
 
+A forum post's opening message shares its ID with the thread. `first-post-only`
+drops every other message before grouping, including mentions and replies.
+This silences ordinary text channels and their threads. `first-post` also
+allows direct requests in any channel where it is set.
+
 A staff message cancels an asker's waiting questions if it replies to or mentions
 them. In a thread or an `always` channel, any staff message does that unless it
 names somebody else. Otherwise it only holds new bursts for `staff_mute_seconds`.
@@ -59,6 +64,11 @@ To add a provider, implement `filter::Classifier` in `src/model/` and add it to
 
 It gets the ticket, `instructions.md`, a list of the knowledge files, the notes
 and the attachments. Notes are trusted. Everything from Discord is not.
+
+The question's own attachments come first. Earlier files can come from the
+asker, other members in the thread or a message the question replies to.
+Discord can convert images. The downloaded bytes determine the image type,
+and the size limit still applies during the download.
 
 **builtin** has three tools: `search`, `read` and `finish`. Paths must stay in
 `knowledge/`, `sources/` or `attachments/`. Links, dotfiles and special files are
@@ -98,6 +108,12 @@ reason.
 
 ## Storage
 
+On Unix the store resolves the parent directory before opening SQLite. The
+database and sidecars must be private regular files without symbolic or hard
+links. Restricting permissions must never give the owner new access. File
+checks must preserve existing database and shared-memory locks. Closing an
+ordinary file descriptor outside SQLite releases those locks.
+
 A ticket and its cost to the author's limit are saved in one transaction. A
 ticket interrupted by a crash is tried once more. The first decision for a burst
 wins.
@@ -110,12 +126,25 @@ fixed codes, never a provider's own text.
 ## Improvement passes
 
 [Reviews](improving.md) take up to 20 decisions since the last completed pass,
-replies first, with up to 12 messages that followed each. The reviewer has the
-same tools and limits as the answer agent, but no attachments.
+with up to 12 messages that followed each. A pool of 64 candidates balances
+channels and outcomes, preferring higher filter scores for near misses. Reserve
+up to three examples per available outcome group (replies, ticket silences and
+filtered questions), then favor less represented channels and staff context.
+The reviewer has the same tools and limits as the answer agent, but no
+attachments.
 
-A command reviewer gets `task: "improve"`, `rules`, `improve`, `instructions`,
-`knowledge_files`, `notes`, `untrusted` and `result_schema`. It returns a
-[report](../src/improve/result.json).
+A command reviewer gets `task: "improve"`, the numeric `review_id`, `rules`,
+`improve`, `instructions`, `knowledge_files`, `notes`, `untrusted` and
+`result_schema`. It returns a
+[report](../src/improve/result.json). Messages in each decision retain their
+`author` role and `content`. The numbers `participant` and `message` are local to
+that case. `reply_to` references a message in the case or is null. `offset_ms`
+is relative to the first message of the question.
+
+Only explicitly handled notes are filed. Scheduled reviews revisit unfinished
+notes after applied or unchanged passes. A pending proposal or an undo pauses
+automatic reviews of the same note until its contents change. Accepting unrelated
+edits from a later manual review preserves that pause.
 
 A pass may change up to three files, only `instructions.md` and text files under
 `knowledge/`. The bot rejects edits with unknown links, new mentions or IDs, and

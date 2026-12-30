@@ -88,8 +88,20 @@ fn begin(config: Config, now: i64, manual: bool) -> Result<Option<(Pass, Vec<his
     let (cursor, cases) = history::select(&store, &config, now)?;
     let mut notes = edits::notes(&root)?;
     if !manual {
-        let mut seen = db.prepare("SELECT EXISTS(SELECT 1 FROM improvements, json_each(notes) AS note
-            WHERE state IN ('proposed','applied','unchanged','undone') AND note.key=? AND note.value=?)")?;
+        // A later manual edit can leave a note untouched while an earlier
+        // proposal or undo still pauses automatic reviews of that note.
+        let mut seen = db.prepare(
+            "SELECT EXISTS (
+                SELECT 1 FROM improvements, json_each(notes) AS note
+                WHERE note.key=? AND note.value=? AND (
+                    state IN ('proposed','undone') OR
+                    (state='applied' AND EXISTS (
+                        SELECT 1 FROM json_each(improvements.report, '$.report.handled_notes') AS handled
+                        WHERE handled.value=note.key
+                    ))
+                )
+            )",
+        )?;
         let mut fresh = Texts::new();
         for (name, body) in notes {
             if !seen.query_row(params![name, body], |r| r.get::<_, bool>(0))? {
@@ -230,7 +242,7 @@ pub async fn once(
         let conversations = history::conversations(cases, config, chat, &mut staff).await?;
         let schema: Value = serde_json::from_str(include_str!("result.json"))?;
         let mut input = json!({
-            "task":"improve","rules":RULES,"improve":policy,
+            "task":"improve","review_id":id,"rules":RULES,"improve":policy,
             "instructions":baseline["instructions.md"],"notes":pass.notes,
             "untrusted":{"decisions":conversations,"suggestions":suggestions},
             "result_schema":schema
@@ -281,13 +293,12 @@ pub async fn schedule(
     clock: &dyn Clock,
 ) {
     loop {
-        if let Err(error) = once(config, Some(chat), reviewer, clock, false).await {
-            tracing::warn!(
-                "Improvement pass failed. {}",
-                rejected(&error).unwrap_or_else(|| {
-                    "Check improve.md, notes, history and agent settings.".into()
-                })
-            );
+        if once(config, Some(chat), reviewer, clock, false)
+            .await
+            .is_err()
+        {
+            // Detailed rejections can include model-provided URLs or file names.
+            tracing::warn!("Improvement pass failed. Check notes, history and agent settings.");
         }
         tokio::time::sleep(Duration::from_secs(300)).await;
     }

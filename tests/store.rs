@@ -47,6 +47,56 @@ fn dry_run(ticket: i64) -> Decision {
 
 #[cfg(unix)]
 #[test]
+fn a_linked_parent_directory_works_for_both_store_connections() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir()?;
+    let alias = dir.path().join("alias");
+    symlink(dir.path(), &alias)?;
+    let path = alias.join("queue.db");
+    let mut store = Store::open(&path)?;
+    store.enqueue(&burst("40"), &[], at(0), 1)?;
+    assert_eq!(Store::read_only(&path)?.tickets_last_hour("30", at(1))?, 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn store_rejects_links_to_the_database_or_its_sidecars() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let dir = tempdir()?;
+        let path = dir.path().join("queue.db");
+        let target = dir.path().join("other.db");
+        drop(Store::open(&target)?);
+        if !suffix.is_empty() {
+            drop(Store::open(&path)?);
+        }
+        symlink(&target, dir.path().join(format!("queue.db{suffix}")))?;
+        assert!(Store::open(&path).is_err());
+        assert!(Store::read_only(&path).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn restricting_a_read_only_database_keeps_it_read_only() -> Result<()> {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir()?;
+    let path = dir.path().join("readonly.db");
+    drop(Store::open(&path)?);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444))?;
+    let _reader = Store::read_only(&path)?;
+    assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o400);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn database_and_sidecars_are_owner_only_on_creation_and_reopen() -> Result<()> {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -412,4 +462,57 @@ fn log_keeps_full_score_precision_in_text_and_json() -> Result<()> {
     assert!(rows[0].get("filter_score").is_none());
     assert_eq!(rows[1]["filter_score"], 0.5999);
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn assert_store_locks(read_only: bool) -> Result<()> {
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let dir = tempdir()?;
+    let path = dir.path().join("live.db");
+    let mut writer = Store::open(&path)?;
+    writer.enqueue(&burst("40"), &[], at(0), 1)?;
+    let files = [&path, &dir.path().join("live.db-shm")];
+    let pid = std::process::id().to_string();
+    let locked = || -> Result<Vec<bool>> {
+        let locks = fs::read_to_string("/proc/locks")?;
+        files
+            .iter()
+            .map(|file| {
+                let inode = format!(":{}", file.metadata()?.ino());
+                Ok(locks.lines().any(|line| {
+                    let mut fields = line.split_whitespace();
+                    fields.nth(3) == Some("READ")
+                        && fields.next() == Some(&pid)
+                        && fields.next().is_some_and(|key| key.ends_with(&inode))
+                }))
+            })
+            .collect()
+    };
+    assert_eq!(locked()?, [true, true]);
+    for file in files {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o644))?;
+    }
+    let second = if read_only {
+        Store::read_only(&path)?
+    } else {
+        Store::open(&path)?
+    };
+    assert_eq!(second.tickets_last_hour("30", at(1))?, 1);
+    drop(second);
+    assert_eq!(locked()?, [true, true]);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reading_while_live_keeps_both_sqlite_locks() -> Result<()> {
+    assert_store_locks(true)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_a_second_writer_keeps_both_sqlite_locks() -> Result<()> {
+    assert_store_locks(false)
 }

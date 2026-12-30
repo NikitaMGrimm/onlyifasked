@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "required": ["summary", "edits", "handled_notes", "suggestions"],
   "properties": {
-    "summary": {"type": "string"},
+    "summary": {"type": "string", "description": "Brief, non-empty summary. Maximum 1024 UTF-8 bytes."},
     "edits": {
       "type": "array", "maxItems": 3,
       "items": {

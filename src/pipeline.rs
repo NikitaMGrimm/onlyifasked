@@ -691,7 +691,8 @@ struct Files {
 }
 
 /// The question's own files come first. Then add what the asker, or anybody
-/// in the same thread, posted earlier. Nobody should have to upload twice.
+/// in the same thread, posted earlier, and what the question replies to.
+/// Nobody should have to upload twice.
 fn candidates(ticket: &Ticket) -> Vec<(bool, &Attachment)> {
     let latest = ticket.burst.latest();
     let mut files = vec![];
@@ -700,7 +701,11 @@ fn candidates(ticket: &Ticket) -> Vec<(bool, &Attachment)> {
     }
     for m in ticket.recent.iter().rev() {
         let person = !m.bot && !m.webhook;
-        if person && (m.parent_id.is_some() || m.author_id == latest.author_id) {
+        let replied_to = || {
+            let mut asked = ticket.burst.messages.iter();
+            asked.any(|q| q.reply_to.as_ref() == Some(&m.id))
+        };
+        if person && (m.parent_id.is_some() || m.author_id == latest.author_id || replied_to()) {
             files.extend(m.attachments.iter().map(|a| (false, a)));
         }
     }
@@ -734,7 +739,7 @@ async fn attachments(
                 let index = attempts;
                 attempts += 1;
                 match download(chat, file, ext, max).await {
-                    Ok(bytes) => {
+                    Ok((ext, bytes)) => {
                         let name = format!("{index}.{ext}");
                         tokio::fs::write(dir.path().join(&name), bytes)
                             .await
@@ -761,9 +766,9 @@ async fn attachments(
 async fn download(
     chat: &dyn Chat,
     file: &Attachment,
-    ext: &str,
+    ext: &'static str,
     max: usize,
-) -> Result<Vec<u8>, AttachmentFailure> {
+) -> Result<(&'static str, Vec<u8>), AttachmentFailure> {
     if file.size > max as u64 {
         return Err(AttachmentFailure::TooLarge);
     }
@@ -777,20 +782,33 @@ async fn download(
     if bytes.len() > max {
         return Err(AttachmentFailure::TooLarge);
     }
-    let valid = match ext {
-        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "jpg" => bytes.starts_with(b"\xff\xd8\xff"),
-        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => {
-            // One odd byte in a path must not cost us the whole log.
-            if std::str::from_utf8(&bytes).is_err() {
-                bytes = String::from_utf8_lossy(&bytes).into_owned().into_bytes();
-            }
-            !bytes.contains(&0)
+    if ext == "txt" {
+        // One odd byte in a path must not cost us the whole log.
+        if std::str::from_utf8(&bytes).is_err() {
+            bytes = String::from_utf8_lossy(&bytes).into_owned().into_bytes();
         }
-    };
-    valid
-        .then_some(bytes)
+        return if bytes.contains(&0) {
+            Err(AttachmentFailure::InvalidContent)
+        } else {
+            Ok((ext, bytes))
+        };
+    }
+    // Discord may convert an image, so its bytes decide the type.
+    image_type(&bytes)
+        .map(|ext| (ext, bytes))
         .ok_or(AttachmentFailure::InvalidContent)
+}
+
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else {
+        None
+    }
 }
