@@ -106,10 +106,11 @@ reason.
 
 ## Storage
 
-On Unix the database and sidecars are private regular files. Restricting
-permissions must never give the owner new access. Checking the files while
-another connection is live must preserve its database and shared-memory locks.
-Closing an ordinary file descriptor outside SQLite releases those locks.
+On Unix the store resolves the parent directory before opening SQLite. The
+database and sidecars must be private regular files without symbolic or hard
+links. Restricting permissions must never give the owner new access. File
+checks must preserve existing database and shared-memory locks. Closing an
+ordinary file descriptor outside SQLite releases those locks.
 
 A ticket and its cost to the author's limit are saved in one transaction. A
 ticket interrupted by a crash is tried once more. The first decision for a burst

@@ -47,6 +47,41 @@ fn dry_run(ticket: i64) -> Decision {
 
 #[cfg(unix)]
 #[test]
+fn a_linked_parent_directory_works_for_both_store_connections() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir()?;
+    let alias = dir.path().join("alias");
+    symlink(dir.path(), &alias)?;
+    let path = alias.join("queue.db");
+    let mut store = Store::open(&path)?;
+    store.enqueue(&burst("40"), &[], at(0), 1)?;
+    assert_eq!(Store::read_only(&path)?.tickets_last_hour("30", at(1))?, 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn store_rejects_links_to_the_database_or_its_sidecars() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let dir = tempdir()?;
+        let path = dir.path().join("queue.db");
+        let target = dir.path().join("other.db");
+        drop(Store::open(&target)?);
+        if !suffix.is_empty() {
+            drop(Store::open(&path)?);
+        }
+        symlink(&target, dir.path().join(format!("queue.db{suffix}")))?;
+        assert!(Store::open(&path).is_err());
+        assert!(Store::read_only(&path).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn restricting_a_read_only_database_keeps_it_read_only() -> Result<()> {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

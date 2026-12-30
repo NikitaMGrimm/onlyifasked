@@ -37,10 +37,19 @@ const DAY: i64 = 24 * HOUR;
 // SQLite copies the database mode when creating WAL, SHM and journal files.
 // Secure the database and any surviving sidecars before SQLite can use them.
 #[cfg(unix)]
-fn private_files(path: &Path, create: bool) -> Result<()> {
+fn private_files(path: &Path, create: bool) -> Result<std::path::PathBuf> {
     use std::fs::{self, OpenOptions};
     use std::io::ErrorKind;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    // SQLite's NOFOLLOW checks the whole path, including aliases like /var
+    // on macOS. Resolve only the directory so file links remain visible.
+    let absolute = std::path::absolute(path)?;
+    let path = absolute
+        .parent()
+        .context("missing database directory")?
+        .canonicalize()?
+        .join(absolute.file_name().context("missing database name")?);
 
     // Closing even an unrelated descriptor for the DB or SHM releases *all*
     // this process's POSIX locks on that inode, including SQLite's WAL locks.
@@ -49,7 +58,7 @@ fn private_files(path: &Path, create: bool) -> Result<()> {
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(path)
+            .open(&path)
         {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             result => drop(result.context("cannot create private database")?),
@@ -71,7 +80,7 @@ fn private_files(path: &Path, create: bool) -> Result<()> {
                 .context("cannot restrict database files to their owner")?;
         }
     }
-    Ok(())
+    Ok(path)
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -118,7 +127,7 @@ fn restrict(path: &Path, metadata: &std::fs::Metadata) -> Result<()> {
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         #[cfg(unix)]
-        private_files(path.as_ref(), true)?;
+        let path = private_files(path.as_ref(), true)?;
         Self::init(
             Connection::open_with_flags(
                 path,
@@ -136,7 +145,7 @@ impl Store {
 
     pub fn read_only(path: impl AsRef<Path>) -> Result<Self> {
         #[cfg(unix)]
-        private_files(path.as_ref(), false)?;
+        let path = private_files(path.as_ref(), false)?;
         let db = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
