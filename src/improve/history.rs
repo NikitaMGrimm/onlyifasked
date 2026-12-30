@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -7,7 +8,7 @@ use tokio::time::timeout;
 
 use super::DAY;
 use crate::config::{ChannelMode, Config};
-use crate::domain::{Decision, Message};
+use crate::domain::{Decision, Message, Outcome};
 use crate::gate;
 use crate::ports::{Chat, PortError};
 use crate::store::Store;
@@ -31,13 +32,15 @@ pub(super) fn select(store: &Store, config: &Config, now: i64) -> Result<(i64, V
             UNION ALL
             SELECT recent,position,message_id FROM screened_messages WHERE question=?2
          ) JOIN messages ON messages.id=message_id WHERE at>=?3 ORDER BY recent,position DESC LIMIT 32")?;
-    // A busy server decides more than one pass can read. Start with what
-    // people saw, then what the agent declined, then the closest misses.
+    // Take turns across channels and outcomes before truncating the pool.
+    // Among filtered questions prefer the closest misses.
     let batch = store.decisions(
         "WHERE sequence>? AND (ticket_id IS NOT NULL OR EXISTS
          (SELECT 1 FROM screened_messages WHERE question=decisions.message_id))
          AND reason NOT IN ('deleted','edited','off','not_mentioned')
-         ORDER BY outcome='\"silent\"', ticket_id IS NULL, filter_score DESC, sequence DESC LIMIT 64",
+         ORDER BY row_number() OVER (PARTITION BY channel_id, outcome='\"silent\"', ticket_id IS NULL ORDER BY
+             filter_score DESC, sequence DESC),
+             outcome='\"silent\"', ticket_id IS NULL, filter_score DESC, sequence DESC LIMIT 64",
         cursor,
     )?;
     if !batch.is_empty() {
@@ -77,10 +80,39 @@ pub(super) fn select(store: &Store, config: &Config, now: i64) -> Result<(i64, V
             question,
             context,
         });
-        if cases.len() == MAX_CASES {
-            break;
-        }
     }
+    let mut selected = Vec::new();
+    let mut channels: HashMap<String, usize> = HashMap::new();
+    let mut kinds = [0usize; 3];
+    while !cases.is_empty() && selected.len() < MAX_CASES {
+        let kind = |case: &Case| match (case.decision.outcome, case.decision.ticket_id) {
+            (Outcome::Silent, None) => 2,
+            (Outcome::Silent, Some(_)) => 1,
+            _ => 0,
+        };
+        let index = (0..cases.len())
+            .min_by_key(|&i| {
+                let case = &cases[i];
+                let staff = case.context.iter().any(|m| gate::staff(&config.discord, m));
+                (
+                    kinds[kind(case)].min(3),
+                    channels
+                        .get(&case.decision.channel_id)
+                        .copied()
+                        .unwrap_or(0),
+                    !staff,
+                    i,
+                )
+            })
+            .unwrap();
+        let case = cases.remove(index);
+        *channels
+            .entry(case.decision.channel_id.clone())
+            .or_default() += 1;
+        kinds[kind(&case)] += 1;
+        selected.push(case);
+    }
+    let mut cases = selected;
     cases.sort_by_key(|case| case.decision.at);
     Ok((cursor, cases))
 }
@@ -106,6 +138,26 @@ pub(super) async fn conversations(
             Err(PortError::Denied) => None,
             result => Some(result?),
         };
+        let after = after.map(|page| {
+            page.into_iter()
+                .take(12)
+                .filter(|m| m.channel_id == d.channel_id && m.guild_id == config.discord.guild)
+                .collect::<Vec<_>>()
+        });
+        let mut participants = HashMap::new();
+        let mut messages = HashMap::new();
+        for m in case
+            .context
+            .iter()
+            .chain(&case.question)
+            .chain(after.iter().flatten())
+        {
+            let next = participants.len() + 1;
+            participants.entry(m.author_id.clone()).or_insert(next);
+            let next = messages.len() + 1;
+            messages.entry(m.id.clone()).or_insert(next);
+        }
+        let origin = case.question[0].timestamp.as_millisecond();
         let mut encode = |m: &Message| {
             let author = gate::role(&config.discord, m, asker);
             let content: String = m.content.chars().take(1000).collect();
@@ -115,17 +167,14 @@ pub(super) async fn conversations(
             {
                 staff.push(content.clone());
             }
-            json!({"author":author,"content":content})
+            json!({"author":author,"participant":participants[&m.author_id],
+                "message":messages[&m.id],
+                "reply_to":m.reply_to.as_ref().and_then(|id| messages.get(id)),
+                "offset_ms":m.timestamp.as_millisecond() - origin,"content":content})
         };
         let question: Vec<_> = case.question.iter().map(&mut encode).collect();
         let context: Vec<_> = case.context.iter().map(&mut encode).collect();
-        let after: Option<Vec<_>> = after.map(|page| {
-            page.iter()
-                .take(12)
-                .filter(|m| m.channel_id == d.channel_id && m.guild_id == config.discord.guild)
-                .map(&mut encode)
-                .collect()
-        });
+        let after: Option<Vec<_>> = after.map(|page| page.iter().map(&mut encode).collect());
         let verdict = d.verdict.map(|v| {
             json!({
                 "action": v.action, "reply": v.reply,

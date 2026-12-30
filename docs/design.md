@@ -117,12 +117,23 @@ fixed codes, never a provider's own text.
 ## Improvement passes
 
 [Reviews](improving.md) take up to 20 decisions since the last completed pass,
-replies first, with up to 12 messages that followed each. The reviewer has the
+with up to 12 messages that followed each. A pool of 64 candidates balances
+channels and outcomes, preferring higher filter scores for near misses. Reserve
+up to three examples per available outcome group (replies, ticket silences and
+filtered questions), then favor less represented channels and staff context.
+The reviewer has the
 same tools and limits as the answer agent, but no attachments.
 
-A command reviewer gets `task: "improve"`, `rules`, `improve`, `instructions`,
+A command reviewer gets `task: "improve"`, the numeric `review_id`, `rules`, `improve`, `instructions`,
 `knowledge_files`, `notes`, `untrusted` and `result_schema`. It returns a
-[report](../src/improve/result.json).
+[report](../src/improve/result.json). Messages in each decision retain their
+`author` role and `content`. The numbers `participant` and `message` are local to
+that case. `reply_to` references a message in the case or is null. `offset_ms`
+is relative to the first message of the question.
+
+Only explicitly handled notes are filed. Scheduled reviews revisit unfinished
+notes after applied or unchanged passes. A pending proposal or an undo suppresses
+another automatic review of that same note until its contents change.
 
 A pass may change up to three files, only `instructions.md` and text files under
 `knowledge/`. The bot rejects edits with unknown links, new mentions or IDs, and

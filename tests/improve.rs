@@ -748,6 +748,7 @@ esac
     assert!(input.starts_with(r#"{"rules":"#));
     assert!(input.find("Stay quiet.").unwrap() < input.find("news.md").unwrap());
     assert_eq!(serde_json::from_str::<Value>(&input)?["task"], "improve");
+    assert_eq!(serde_json::from_str::<Value>(&input)?["review_id"], 1);
     fs::write(&settings, format!("{text}isolation='none'\n"))?;
     assert!(
         Config::load(root).is_ok(),
@@ -889,5 +890,138 @@ async fn proposals_cannot_leave_the_roots_or_repeat_a_note_each_interval() -> Re
         Some(4)
     );
     assert!(improve::change(&site.cfg, 3, false).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn applied_unhandled_note_is_retried_but_undo_is_respected() -> Result<()> {
+    let mut site = Site::new()?;
+    site.cfg.improve.as_mut().unwrap().mode = ImproveMode::Apply;
+    site.note()?;
+    site.pass(report(json!([edit("instructions.md", "quiet", "brief")])))
+        .await?;
+    site.clock.advance(4 * 3600);
+    assert_eq!(
+        improve::once(
+            &site.cfg,
+            None,
+            &Script(report(json!([]))),
+            &site.clock,
+            false
+        )
+        .await?,
+        Some(2)
+    );
+    site.clock.advance(4 * 3600);
+    let mut handled = report(json!([]));
+    handled["handled_notes"] = json!(["news.md"]);
+    assert_eq!(
+        improve::once(&site.cfg, None, &Script(handled), &site.clock, false).await?,
+        Some(3)
+    );
+    assert!(site.cfg.root.join("notes/done/news.md").exists());
+    improve::change(&site.cfg, 3, true)?;
+    site.clock.advance(4 * 3600);
+    assert_eq!(
+        improve::once(&site.cfg, None, &Script(Value::Null), &site.clock, false).await?,
+        None
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_messages_preserve_anonymous_participants_and_reply_links() -> Result<()> {
+    let site = Site::new()?;
+    site.question()?;
+    {
+        let mut messages = site.chat.messages.lock().unwrap();
+        messages[2].reply_to = Some("2".into());
+    }
+    struct Inspect;
+    #[async_trait]
+    impl Reviewer for Inspect {
+        async fn review(&self, input: Value) -> PortResult<Value> {
+            let case = &input["untrusted"]["decisions"][0];
+            assert_eq!(case["context"][0]["participant"], 1);
+            assert_eq!(case["question"][0]["participant"], 2);
+            assert_eq!(case["after"][0]["participant"], 2);
+            assert_eq!(case["after"][1]["participant"], 3);
+            assert_eq!(case["after"][1]["reply_to"], case["after"][0]["message"]);
+            assert_eq!(case["after"][2]["author"], "staff");
+            assert_eq!(case["question"][0]["offset_ms"], 0);
+            Ok(report(json!([])))
+        }
+    }
+    improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_selection_represents_busy_and_quiet_channels_and_silent_cases() -> Result<()> {
+    use onlyifasked::domain::Outcome;
+    let site = Site::new()?;
+    let mut store = Store::open(&site.cfg.database)?;
+    for i in 0..81 {
+        let mut question = message(
+            &format!("q{i}"),
+            &format!("a{i}"),
+            if i == 80 {
+                "Quiet channel"
+            } else {
+                "Busy channel"
+            },
+        );
+        if i == 80 {
+            question.channel_id = "other-channel".into();
+        }
+        let ticket = store
+            .enqueue(
+                &Burst {
+                    messages: vec![question.clone()],
+                },
+                &[],
+                site.clock.now(),
+                6,
+            )?
+            .unwrap();
+        let mut decision =
+            Decision::silent(&question, site.clock.now(), Stage::Agent, "agent_silent");
+        decision.ticket_id = Some(ticket);
+        if i < 70 {
+            decision.outcome = Outcome::Sent;
+        }
+        store.record(&decision)?;
+        site.chat.messages.lock().unwrap().push(question);
+    }
+    struct Inspect;
+    #[async_trait]
+    impl Reviewer for Inspect {
+        async fn review(&self, input: Value) -> PortResult<Value> {
+            let cases = input["untrusted"]["decisions"].as_array().unwrap();
+            assert_eq!(cases.len(), 20);
+            assert!(
+                cases
+                    .iter()
+                    .any(|c| c["question"][0]["content"] == "Quiet channel")
+            );
+            assert!(cases.iter().any(|c| c["outcome"] == "silent"));
+            assert!(cases.iter().any(|c| c["outcome"] == "sent"));
+            Ok(report(json!([])))
+        }
+    }
+    improve::once(&site.cfg, Some(&site.chat), &Inspect, &site.clock, true).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unchanged_review_does_not_consume_a_note() -> Result<()> {
+    let site = Site::new()?;
+    site.note()?;
+    site.pass(report(json!([]))).await?;
+    site.clock.advance(4 * 3600);
+    assert_eq!(
+        improve::once(&site.cfg, None, &Script(changes()), &site.clock, false).await?,
+        Some(2)
+    );
     Ok(())
 }

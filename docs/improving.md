@@ -31,7 +31,13 @@ Reports and backups are deleted after `limits.retention_days`.
 Put news into `notes/` as Markdown, with a new file name each time. The bot uses
 it from the next answer on, even without reviews. A review later moves it into
 your docs and the file into `notes/done/`. The bot reads the oldest 48 notes, up
-to 64 KiB in total. It trusts them, so limit who can write there.
+to 64 KiB in total. It trusts them, so limit who can write there. A note stays
+in the inbox for later reviews until explicitly handled. Pending proposals and
+undone reviews pause automatic retries of those notes.
+
+For command agents, the [review input](design.md#improvement-passes) includes
+the review number and anonymous conversation references. Returning a report
+does not guarantee acceptance. Check the final review state before acting on it.
 
 ## Suggestions
 
