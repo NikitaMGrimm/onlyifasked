@@ -109,7 +109,7 @@ fn restrict(path: &Path, metadata: &std::fs::Metadata) -> Result<()> {
     chmodat(
         CWD,
         path,
-        Mode::from_raw_mode(metadata.mode() & 0o600),
+        Mode::from_raw_mode((metadata.mode() & 0o600) as _),
         AtFlags::SYMLINK_NOFOLLOW,
     )?;
     Ok(())

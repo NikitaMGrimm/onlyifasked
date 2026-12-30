@@ -47,6 +47,21 @@ fn dry_run(ticket: i64) -> Decision {
 
 #[cfg(unix)]
 #[test]
+fn restricting_a_read_only_database_keeps_it_read_only() -> Result<()> {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir()?;
+    let path = dir.path().join("readonly.db");
+    drop(Store::open(&path)?);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444))?;
+    let _reader = Store::read_only(&path)?;
+    assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o400);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn database_and_sidecars_are_owner_only_on_creation_and_reopen() -> Result<()> {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
